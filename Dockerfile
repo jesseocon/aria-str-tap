@@ -5,11 +5,17 @@
 #
 # singer-playwright installs from GitHub at the commit pinned in pyproject.toml.
 #
-# Cloud Run Job: python -m aria_runner execute --run-id <id>
+# Cloud Run Job: python -m aria_runner execute --run-id <id> (HARNESS=sdk: python -m aria_connector_sdk)
 #
 # Username and password arrive at run time from the runner. None are baked in.
 
 ARG ARIA_RUNNER_IMAGE=aria-runner:latest
+# What runs the run: "runner" (the default; what cloudbuild.yaml builds) installs the whole aria-runner
+# (the "runner" extra), whose harness runs on the database or the run API as the control plane launches
+# it; "sdk" installs aria-connector-sdk only (the run API harness, no control plane in the image): only
+# for connectors in the control plane's run_api_connectors. Both copy /app/packages from the runner
+# image, so it must be aria-runner 0.2.69 or later (aria-runner #260).
+ARG HARNESS=runner
 FROM ${ARIA_RUNNER_IMAGE} AS aria-runner
 
 FROM python:3.12-slim-bookworm
@@ -43,7 +49,9 @@ USER runner
 COPY --chown=runner:runner pyproject.toml uv.lock ./
 COPY --chown=runner:runner packages/tap-str/pyproject.toml packages/tap-str/README.md packages/tap-str/
 COPY --chown=runner:runner packages/str-connector/pyproject.toml packages/str-connector/
-RUN uv sync --frozen --no-dev --no-install-local
+ARG HARNESS
+ENV ARIA_IMAGE_HARNESS=${HARNESS}
+RUN uv sync --frozen --no-dev --no-install-local $([ "$ARIA_IMAGE_HARNESS" = sdk ] || echo --extra runner)
 
 # 2. Chromium and its system libraries, plus Google Chrome for logins set to max stealth
 #    (patchright drives it; it installs system-wide under /opt/google/chrome).
@@ -70,11 +78,16 @@ RUN meltano --environment=development invoke dbt-bigquery:deps
 # 5. aria-runner and this project's code.
 COPY --from=aria-runner /app/pyproject.toml /app/README.md /app/aria-runner/
 COPY --from=aria-runner /app/src /app/aria-runner/src
+COPY --from=aria-runner /app/packages /app/aria-runner/packages
 COPY --chown=runner:runner README.md ./
 COPY --chown=runner:runner packages ./packages
 COPY --chown=runner:runner transform ./transform
-RUN uv sync --frozen --no-dev \
-    && python -m aria_runner connectors export str --out /app/str/connector-manifest.json
+RUN harness=aria_runner extra="--extra runner" \
+    && if [ "$ARIA_IMAGE_HARNESS" = sdk ]; then harness=aria_connector_sdk extra=""; \
+       elif [ "$ARIA_IMAGE_HARNESS" != runner ]; then echo "HARNESS must be runner or sdk" >&2; exit 1; fi \
+    && uv sync --frozen --no-dev $extra \
+    && python -m $harness connectors export str --out /app/str/connector-manifest.json \
+    && { [ "$harness" = aria_runner ] || ! python -c "import aria_runner" 2>/dev/null; }
 
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/str-entrypoint
 

@@ -3,7 +3,7 @@ name = "str-connector"
 version = "0.1.0"
 description = "aria-runner connector for the CoStar STR daily grid"
 requires-python = ">=3.11"
-dependencies = ["aria-runner"]
+dependencies = ["aria-connector-sdk"]
 
 [project.entry-points."aria_runner.connectors"]
 str = "str_connector:connector"

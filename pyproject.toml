@@ -5,12 +5,17 @@ description = "Meltano project for the CoStar STR report (Playwright tap)."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "aria-runner[browser]",
+    # The connector API and the run API harness. The whole runner (the database harness) is the
+    # "runner" extra: HARNESS=runner images (the default) install it, HARNESS=sdk images don't.
+    "aria-connector-sdk[browser]",
     "str-connector",
     "singer-playwright",
     "tap-str",
     "meltano>=4.0",
 ]
+
+[project.optional-dependencies]
+runner = ["aria-runner[browser]"]
 
 [tool.uv.workspace]
 members = [
@@ -23,9 +28,11 @@ singer-playwright = { git = "https://github.com/jesseocon/aria-singer-playwright
 tap-str = { workspace = true }
 str-connector = { workspace = true }
 aria-runner = { path = "../aria-runner" }
+aria-connector-sdk = { path = "../aria-runner/packages/aria-connector-sdk" }
 
 [dependency-groups]
 dev = [
+    "aria-runner[browser]",
     "pytest>=9",
     "singer-sdk[testing]",
 ]

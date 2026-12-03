@@ -7,8 +7,8 @@ import logging
 from pathlib import Path
 
 import pytest
-from aria_runner.connectors import ConnectorManifest, PasswordAuth, validate_config
-from aria_runner.sdk import ReauthRequired, RunContext
+from aria_connector_sdk.connectors import ConnectorManifest, PasswordAuth, validate_config
+from aria_connector_sdk.sdk import ReauthRequired, RunContext
 
 from str_connector.manifest import COMMUNITY_VIEWS, manifest
 from str_connector.runtime import selected_streams, tap_env
@@ -193,7 +193,7 @@ def test_production_only_scrapes_straight_into_production(tmp_path, monkeypatch)
 
 
 def test_a_login_chain_hands_the_session_to_direct_logins_only(tmp_path) -> None:
-    from aria_runner.sdk import LoginHandoff
+    from aria_connector_sdk.sdk import LoginHandoff
 
     m = _manifest()
     assert m.chain_login_runs is True and m.job.timeout_seconds == 8 * 3600
@@ -210,7 +210,7 @@ WYNDHAM = {"TAP_STR_OKTA_USERNAME": "jesse.ocon@wyndham.com", "TAP_STR_CODE_ADDR
 
 
 def test_wyndham_community_needs_its_okta_username_and_code_inbox_and_chains(tmp_path) -> None:
-    from aria_runner.sdk import LoginHandoff
+    from aria_connector_sdk.sdk import LoginHandoff
 
     option = _manifest().auth_option("wyndham_community")
     assert [(f.key, f.secret) for f in option.auth.fields] == [("okta_username", False), ("code_address", False)]
@@ -224,7 +224,7 @@ def test_wyndham_community_needs_its_okta_username_and_code_inbox_and_chains(tmp
 
 
 def test_catalog_lists_the_benchmark_marts_and_is_never_public():
-    from aria_runner.catalog import ConnectorCatalog
+    from aria_connector_sdk.catalog import ConnectorCatalog
 
     from str_connector.manifest import PORTFOLIO_MARTS
     from str_connector.runtime import StrConnector
