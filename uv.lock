@@ -59,11 +59,45 @@ wheels = [
 ]
 
 [[package]]
+name = "aria-connector-sdk"
+version = "0.1.0"
+source = { directory = "../aria-runner/packages/aria-connector-sdk" }
+dependencies = [
+    { name = "google-auth" },
+    { name = "google-cloud-storage" },
+    { name = "jsonschema" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "requests" },
+]
+
+[package.optional-dependencies]
+browser = [
+    { name = "patchright" },
+    { name = "playwright" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "google-auth", specifier = ">=2.34" },
+    { name = "google-cloud-bigquery", marker = "extra == 'bigquery'", specifier = ">=3.25" },
+    { name = "google-cloud-storage", specifier = ">=2.18" },
+    { name = "jsonschema", specifier = ">=4.23" },
+    { name = "patchright", marker = "extra == 'browser'", specifier = "==1.64.4" },
+    { name = "playwright", marker = "extra == 'browser'", specifier = "==1.63.0" },
+    { name = "pydantic", specifier = ">=2.8" },
+    { name = "pydantic-settings", specifier = ">=2.4" },
+    { name = "requests", specifier = ">=2.32" },
+]
+provides-extras = ["bigquery", "browser"]
+
+[[package]]
 name = "aria-runner"
 version = "0.1.0"
 source = { directory = "../aria-runner" }
 dependencies = [
     { name = "alembic" },
+    { name = "aria-sheets-table" },
     { name = "google-cloud-run" },
     { name = "google-cloud-storage" },
     { name = "jsonschema" },
@@ -84,6 +118,7 @@ browser = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.13" },
+    { name = "aria-sheets-table", git = "https://github.com/growth-nirvana/tap-googlesheetsrange.git?subdirectory=packages%2Fsheets-table&rev=v1.6.0" },
     { name = "croniter", marker = "extra == 'api'", specifier = ">=3.0" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.115" },
     { name = "fastapi", marker = "extra == 'browser'", specifier = ">=0.115" },
@@ -114,34 +149,48 @@ dev = [
 ]
 
 [[package]]
+name = "aria-sheets-table"
+version = "1.6.0"
+source = { git = "https://github.com/growth-nirvana/tap-googlesheetsrange.git?subdirectory=packages%2Fsheets-table&rev=v1.6.0#259a51290461584b232a04059662fbc817cb5abe" }
+
+[[package]]
 name = "aria-str-tap"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "aria-runner", extra = ["browser"] },
+    { name = "aria-connector-sdk", extra = ["browser"] },
     { name = "meltano" },
     { name = "singer-playwright" },
     { name = "str-connector" },
     { name = "tap-str" },
 ]
 
+[package.optional-dependencies]
+runner = [
+    { name = "aria-runner", extra = ["browser"] },
+]
+
 [package.dev-dependencies]
 dev = [
+    { name = "aria-runner", extra = ["browser"] },
     { name = "pytest" },
     { name = "singer-sdk", extra = ["testing"] },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "aria-runner", extras = ["browser"], directory = "../aria-runner" },
+    { name = "aria-connector-sdk", extras = ["browser"], directory = "../aria-runner/packages/aria-connector-sdk" },
+    { name = "aria-runner", extras = ["browser"], marker = "extra == 'runner'", directory = "../aria-runner" },
     { name = "meltano", specifier = ">=4.0" },
     { name = "singer-playwright", git = "https://github.com/jesseocon/aria-singer-playwright.git?rev=v0.12.1" },
     { name = "str-connector", editable = "packages/str-connector" },
     { name = "tap-str", editable = "packages/tap-str" },
 ]
+provides-extras = ["runner"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "aria-runner", extras = ["browser"], directory = "../aria-runner" },
     { name = "pytest", specifier = ">=9" },
     { name = "singer-sdk", extras = ["testing"] },
 ]
@@ -2445,11 +2494,11 @@ name = "str-connector"
 version = "0.1.0"
 source = { editable = "packages/str-connector" }
 dependencies = [
-    { name = "aria-runner" },
+    { name = "aria-connector-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "aria-runner", directory = "../aria-runner" }]
+requires-dist = [{ name = "aria-connector-sdk", directory = "../aria-runner/packages/aria-connector-sdk" }]
 
 [[package]]
 name = "structlog"

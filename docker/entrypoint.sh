@@ -43,4 +43,8 @@ done
 if [ "$i" -gt 50 ]; then
   echo "Xvfb took $((i / 10))s to start" >&2
 fi
+# An image built with HARNESS=sdk has aria-connector-sdk only (the run API harness).
+if [ "${ARIA_IMAGE_HARNESS:-runner}" = sdk ]; then
+  exec python -m aria_connector_sdk "$@"
+fi
 exec python -m aria_runner "$@"

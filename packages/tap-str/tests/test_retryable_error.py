@@ -62,9 +62,9 @@ def test_other_failures_stay_permanent(failing, caplog) -> None:
 
 def test_the_runner_reads_it_as_a_transient_failure(failing, caplog) -> None:
     from aria_runner.db import FailureKind
-    from aria_runner.progress import Progress, parse
+    from aria_connector_sdk.progress import Progress, parse
     from aria_runner.resilience import failure_kind
-    from aria_runner.sdk import CommandFailed
+    from aria_connector_sdk.sdk import CommandFailed
 
     with caplog.at_level(logging.INFO), pytest.raises(CoStarUnavailable):
         list(failing(CoStarUnavailable("outage")).get_records(None))

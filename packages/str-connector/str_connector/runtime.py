@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from aria_runner.sdk import LoginHandoff, ReauthRequired, RunContext, RunResult
+from aria_connector_sdk.sdk import LoginHandoff, ReauthRequired, RunContext, RunResult
 
 from str_connector.manifest import ENVIRONMENTS, KEY, STREAMS, manifest
 
