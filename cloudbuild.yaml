@@ -1,25 +1,32 @@
 # Each build reuses the layers of the last image pushed as :latest (BuildKit inline
 # cache), so only the layers after the first changed file rebuild. When the lock,
 # meltano.yml and dbt packages are unchanged, nothing downloads from PyPI.
+#
+# HARNESS=sdk: STR runs on the run API (aria-runner run_api_connectors has "str"), on the pinned
+# aria-connector-sdk alone. Fetch its wheel into sdk-dist/ first (see the Dockerfile's header):
+#   v=$(cat aria-connector-sdk.version); mkdir -p sdk-dist
+#   gcloud storage cp gs://aria-staging-gn-releases/sdk/aria_connector_sdk-$v-py3-none-any.whl sdk-dist/
+#   gcloud builds submit --project hospitalityops --config cloudbuild.yaml .
 steps:
   - name: gcr.io/cloud-builders/docker
     env: [DOCKER_BUILDKIT=1]
     args:
       - build
       - --build-arg
-      - ARIA_RUNNER_IMAGE=us-central1-docker.pkg.dev/hospitalityops/aria/aria-runner:0.1.125
+      - HARNESS=sdk
       - --build-arg
       - BUILDKIT_INLINE_CACHE=1
       - --cache-from
       - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:latest
       - -t
-      - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:0.1.71
+      - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:0.1.72
       - -t
       - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:latest
       - .
   # Publish each connector image's registration (what `connectors register --all-installed` writes:
   # every manifest and catalog), keyed by the image digest, so aria-runner's deploy/register-connectors.sh
-  # registers it without running the image. Needs aria-runner 0.1.125+ in the image (`connectors publish`).
+  # registers it without running the image. Needs aria-runner 0.1.125+ in the image (`connectors publish`);
+  # an image built on the SDK alone (HARNESS=sdk: no aria_runner) publishes with aria_connector_sdk.
   # From aria-runner's deploy/publish-registrations.cloudbuild.yaml (deploy/bump-connectors.sh adds it).
   - id: publish-registrations
     name: gcr.io/cloud-builders/docker
@@ -28,22 +35,31 @@ steps:
       - -euc
       - |
         mkdir -p /workspace/registrations
-        for image in $$(sed -n '/^images:/,$$p' cloudbuild.yaml | grep -oE 'us-central1-docker\.pkg\.dev/[a-z0-9-]+/aria/aria-connector-[a-z0-9-]+:[0-9]+\.[0-9]+\.[0-9]+' | sort -u); do
+        publish() {
+          image=$$1
           docker push -q "$$image" >/dev/null
           repo=$${image%:*}
           digest=$$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$$image" | grep -F "$$repo@" | head -1)
           digest=$${digest#*@}
           name=$${repo##*/}
           mkdir -p "/workspace/registrations/$$name"
-          docker run --rm --entrypoint python "$$image" -m aria_runner connectors publish --image "$$image" --digest "$$digest" \
+          docker run --rm --entrypoint sh "$$image" -c \
+            'if python -c "import aria_runner" 2>/dev/null; then m=aria_runner; else m=aria_connector_sdk; fi; exec python -m "$$m" connectors publish "$$@"' \
+            publish --image "$$image" --digest "$$digest" \
             > "/workspace/registrations/$$name/$${digest#sha256:}.json"
           echo "published $$image $$digest"
-        done
+        }
+        export -f publish
+        # Six images at a time (one at a time took 1.5 to 20 minutes for 21 images): pushes and publishes
+        # wait on the registry, not the machine. Any failure fails the step (xargs exits 123).
+        sed -n '/^images:/,$$p' cloudbuild.yaml \
+          | grep -oE 'us-central1-docker\.pkg\.dev/[a-z0-9-]+/aria/aria-connector-[a-z0-9-]+:[0-9]+\.[0-9]+\.[0-9]+' | sort -u \
+          | xargs -P 6 -n 1 bash -euc 'publish "$$0"'
   - id: upload-registrations
     name: gcr.io/cloud-builders/gcloud
     args: [storage, cp, -r, /workspace/registrations/*, gs://hospitalityops_cloudbuild/connector-registrations/]
 images:
-  - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:0.1.71
+  - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:0.1.72
   - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:latest
 options:
   machineType: E2_HIGHCPU_8
