@@ -165,11 +165,6 @@ dependencies = [
     { name = "tap-str" },
 ]
 
-[package.optional-dependencies]
-runner = [
-    { name = "aria-runner", extra = ["browser"] },
-]
-
 [package.dev-dependencies]
 dev = [
     { name = "aria-runner", extra = ["browser"] },
@@ -180,13 +175,11 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aria-connector-sdk", extras = ["browser"], directory = "../aria-runner/packages/aria-connector-sdk" },
-    { name = "aria-runner", extras = ["browser"], marker = "extra == 'runner'", directory = "../aria-runner" },
     { name = "meltano", specifier = ">=4.0" },
     { name = "singer-playwright", git = "https://github.com/jesseocon/aria-singer-playwright.git?rev=v0.12.1" },
     { name = "str-connector", editable = "packages/str-connector" },
     { name = "tap-str", editable = "packages/tap-str" },
 ]
-provides-extras = ["runner"]
 
 [package.metadata.requires-dev]
 dev = [

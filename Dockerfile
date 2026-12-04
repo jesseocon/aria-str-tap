@@ -1,16 +1,16 @@
 # CoStar STR connector image. This image is only STR: the Lighthouse tap is a
 # different image. Build from this directory:
 #
-#   docker build --build-arg ARIA_RUNNER_IMAGE=aria-runner:0.1.11 -t aria-connector-str .
+#   docker build -t aria-connector-str .
 #
 # singer-playwright installs from GitHub at the commit pinned in pyproject.toml.
 #
-# Cloud Run Job: python -m aria_runner execute --run-id <id> (HARNESS=sdk: python -m aria_connector_sdk)
+# Cloud Run Job: python -m aria_connector_sdk execute --run-id <id> (the run API harness).
 #
 # Username and password arrive at run time from the runner. None are baked in.
 #
-# HARNESS=sdk images install the aria-connector-sdk version aria-connector-sdk.version pins, from its
-# wheel in sdk-dist/, and never use the runner image. Fetch the wheel before `gcloud builds submit`
+# The image installs the aria-connector-sdk version aria-connector-sdk.version pins, from its
+# wheel in sdk-dist/, and nothing from aria-runner. Fetch the wheel before `gcloud builds submit`
 # (.gcloudignore uploads sdk-dist/):
 #
 #   v=$(cat aria-connector-sdk.version); mkdir -p sdk-dist
@@ -18,14 +18,6 @@
 #
 # (aria-runner's deploy/release/sdk.sh fetch does the same), or build it from a checkout:
 # `uv build --wheel ../aria-runner/packages/aria-connector-sdk -o sdk-dist`.
-
-ARG ARIA_RUNNER_IMAGE=aria-runner:latest
-# What runs the run: "runner" (the default) installs the whole aria-runner (the "runner" extra) from the
-# runner image, whose harness runs on the database or the run API as the control plane launches it;
-# "sdk" installs the pinned aria-connector-sdk only (the run API harness, no control plane in the image,
-# no runner image in the build): only for connectors in the control plane's run_api_connectors.
-ARG HARNESS=runner
-FROM ${ARIA_RUNNER_IMAGE} AS aria-runner
 
 FROM python:3.12-slim-bookworm AS build
 
@@ -58,9 +50,7 @@ USER runner
 COPY --chown=runner:runner pyproject.toml uv.lock ./
 COPY --chown=runner:runner packages/tap-str/pyproject.toml packages/tap-str/README.md packages/tap-str/
 COPY --chown=runner:runner packages/str-connector/pyproject.toml packages/str-connector/
-ARG HARNESS
-ENV ARIA_IMAGE_HARNESS=${HARNESS}
-RUN uv sync --frozen --no-dev --no-install-local $([ "$ARIA_IMAGE_HARNESS" = sdk ] || echo --extra runner)
+RUN uv sync --frozen --no-dev --no-install-local
 
 # 2. Chromium and its system libraries, plus Google Chrome for logins set to max stealth
 #    (patchright drives it; it installs system-wide under /opt/google/chrome).
@@ -84,24 +74,15 @@ COPY --chown=runner:runner transform/dbt_project.yml transform/packages.yml tran
 COPY --chown=runner:runner transform/profiles transform/profiles
 RUN meltano --environment=development invoke dbt-bigquery:deps
 
-# 5. This project's code. The harness (step 6) installs it.
+# 5. This project's code. Step 6 installs it.
 COPY --chown=runner:runner README.md ./
 COPY --chown=runner:runner packages ./packages
 COPY --chown=runner:runner transform ./transform
 
-# 6. HARNESS=runner: the whole aria-runner (it ships aria_connector_sdk too), from the runner image.
-FROM build AS harness-runner
-COPY --from=aria-runner /app/pyproject.toml /app/README.md /app/aria-runner/
-COPY --from=aria-runner /app/src /app/aria-runner/src
-COPY --from=aria-runner /app/packages /app/aria-runner/packages
-RUN uv sync --frozen --no-dev --extra runner \
-    && python -m aria_runner connectors export str --out /app/str/connector-manifest.json
-
-# 6. HARNESS=sdk: the pinned aria-connector-sdk wheel and nothing from the runner image (so a control
-# plane release never changes it). Its dependencies, browser extra included, are already installed
+# 6. The pinned aria-connector-sdk wheel and nothing from aria-runner (so a control plane release
+# never changes the image). Its dependencies, browser extra included, are already installed
 # from uv.lock (step 1); --no-install-package skips the lock's path source (../aria-runner), which this
 # image doesn't have, and the wheel goes in without resolving anything again.
-FROM build AS harness-sdk
 COPY --chown=runner:runner aria-connector-sdk.version ./
 COPY --chown=runner:runner sdk-dist ./sdk-dist
 RUN v=$(tr -d '[:space:]' < aria-connector-sdk.version) \
@@ -114,7 +95,6 @@ RUN v=$(tr -d '[:space:]' < aria-connector-sdk.version) \
     && python -m aria_connector_sdk connectors export str --out /app/str/connector-manifest.json \
     && ! python -c "import aria_runner" 2>/dev/null
 
-FROM harness-${HARNESS}
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/str-entrypoint
 
 # The entrypoint starts a virtual display so Chromium stays headed on Cloud Run.
