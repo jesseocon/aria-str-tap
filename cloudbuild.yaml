@@ -2,8 +2,8 @@
 # cache), so only the layers after the first changed file rebuild. When the lock,
 # meltano.yml and dbt packages are unchanged, nothing downloads from PyPI.
 #
-# HARNESS=sdk: STR runs on the run API (aria-runner run_api_connectors has "str"), on the pinned
-# aria-connector-sdk alone. Fetch its wheel into sdk-dist/ first (see the Dockerfile's header):
+# STR runs on the run API, on the pinned aria-connector-sdk alone. Fetch its wheel into sdk-dist/
+# first (see the Dockerfile's header):
 #   v=$(cat aria-connector-sdk.version); mkdir -p sdk-dist
 #   gcloud storage cp gs://aria-staging-gn-releases/sdk/aria_connector_sdk-$v-py3-none-any.whl sdk-dist/
 #   gcloud builds submit --project hospitalityops --config cloudbuild.yaml .
@@ -12,8 +12,6 @@ steps:
     env: [DOCKER_BUILDKIT=1]
     args:
       - build
-      - --build-arg
-      - HARNESS=sdk
       - --build-arg
       - BUILDKIT_INLINE_CACHE=1
       - --cache-from
@@ -25,8 +23,7 @@ steps:
       - .
   # Publish each connector image's registration (what `connectors register --all-installed` writes:
   # every manifest and catalog), keyed by the image digest, so aria-runner's deploy/register-connectors.sh
-  # registers it without running the image. Needs aria-runner 0.1.125+ in the image (`connectors publish`);
-  # an image built on the SDK alone (HARNESS=sdk: no aria_runner) publishes with aria_connector_sdk.
+  # registers it without running the image. The image's aria_connector_sdk publishes it (`connectors publish`).
   # From aria-runner's deploy/publish-registrations.cloudbuild.yaml (deploy/bump-connectors.sh adds it).
   - id: publish-registrations
     name: gcr.io/cloud-builders/docker
@@ -44,7 +41,7 @@ steps:
           name=$${repo##*/}
           mkdir -p "/workspace/registrations/$$name"
           docker run --rm --entrypoint sh "$$image" -c \
-            'if python -c "import aria_runner" 2>/dev/null; then m=aria_runner; else m=aria_connector_sdk; fi; exec python -m "$$m" connectors publish "$$@"' \
+            'exec python -m aria_connector_sdk connectors publish "$$@"' \
             publish --image "$$image" --digest "$$digest" \
             > "/workspace/registrations/$$name/$${digest#sha256:}.json"
           echo "published $$image $$digest"
