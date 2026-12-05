@@ -17,7 +17,7 @@ steps:
       - --cache-from
       - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:latest
       - -t
-      - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:0.1.72
+      - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:0.1.73
       - -t
       - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:latest
       - .
@@ -56,7 +56,7 @@ steps:
     name: gcr.io/cloud-builders/gcloud
     args: [storage, cp, -r, /workspace/registrations/*, gs://hospitalityops_cloudbuild/connector-registrations/]
 images:
-  - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:0.1.72
+  - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:0.1.73
   - us-central1-docker.pkg.dev/hospitalityops/aria/aria-connector-str:latest
 options:
   machineType: E2_HIGHCPU_8

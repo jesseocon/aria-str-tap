@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any
 
 from aria_connector_sdk.sdk import LoginHandoff, ReauthRequired, RunContext, RunResult
 
+from str_connector import loaded_tables
 from str_connector.manifest import ENVIRONMENTS, KEY, STREAMS, manifest
 
 DEV_PROJECT = "hospitalityops-dev"
@@ -52,6 +54,26 @@ def selected_streams(config: dict[str, Any]) -> list[str]:
 
 
 DBT_SELECTOR = "tag:str"
+# copy_bronze_tables' line for each table it copied into production (rows from the copy's metadata).
+COPIED_RE = re.compile(r"copied bronze [\w-]+\.(?P<dataset>\w+)\.(?P<table>\w+) -> (?P<project>[\w-]+) rows=(?P<rows>\d+)")
+
+
+def dbt_target(root: Path) -> Path:
+    """Where dbt writes run_results.json: Meltano's dbt-bigquery target_path (its default, set
+    explicitly on each dbt command as DBT_TARGET_PATH)."""
+    return root / ".meltano" / "transformers" / "dbt" / "target"
+
+
+class CopiedTables:
+    """on_line for the bronze copy: {table: (project, dataset, rows)} for each table copied."""
+
+    def __init__(self) -> None:
+        self.copied: dict[str, tuple[str, str, int]] = {}
+
+    def __call__(self, text: str) -> None:
+        match = COPIED_RE.search(text)
+        if match:
+            self.copied[match["table"]] = (match["project"], match["dataset"], int(match["rows"]))
 
 
 def table_name(stream: str, costar_property_id: str) -> str:
@@ -184,12 +206,22 @@ class StrConnector:
         scrape_env = "development" if "development" in environments else environments[0]
         scrape_project = DEV_PROJECT if scrape_env == "development" else PROD_PROJECT
         env["TARGET_BIGQUERY_PROJECT"] = scrape_project
+        loaded = loaded_tables.StreamRows()
         ctx.run_command(
             [meltano, f"--environment={scrape_env}", "run", "tap-str", "target-bigquery"],
             env=env,
             cwd=root,
             step="extract",
+            on_line=loaded,
         )
+        for stream in streams:
+            loaded_tables.record(
+                ctx,
+                table_name(stream, costar_property_id),
+                project=scrape_project,
+                dataset=f"bronze_{org_id}",
+                rows=loaded.rows_for(stream),
+            )
 
         bronze_tables = [f"bronze_{org_id}.{table_name(stream, costar_property_id)}" for stream in streams]
         targets = [e for e in ENVIRONMENTS if e in environments]
@@ -205,20 +237,26 @@ class StrConnector:
                 "dataset": f"bronze_{org_id}",
                 "tables": [table.split(".", 1)[1] for table in bronze_tables],
             }
-            ctx.run_command(
-                [
-                    meltano,
-                    "--environment=development",
-                    "invoke",
-                    "dbt-bigquery:run-operation",
-                    "copy_bronze_tables",
-                    "--args",
-                    json.dumps(spec, separators=(",", ":")),
-                ],
-                env=copy_env,
-                cwd=root,
-                step="copy",
-            )
+            copied = CopiedTables()
+            try:
+                ctx.run_command(
+                    [
+                        meltano,
+                        "--environment=development",
+                        "invoke",
+                        "dbt-bigquery:run-operation",
+                        "copy_bronze_tables",
+                        "--args",
+                        json.dumps(spec, separators=(",", ":")),
+                    ],
+                    env=copy_env,
+                    cwd=root,
+                    step="copy",
+                    on_line=copied,
+                )
+            finally:
+                for table, (project, dataset, rows) in copied.copied.items():
+                    loaded_tables.record(ctx, table, project=project, dataset=dataset, rows=rows)
         for environment in targets:
             aria_property_id = (
                 ctx.config.get("production_property_id")
@@ -232,6 +270,7 @@ class StrConnector:
             dbt_env = dict(env)
             dbt_env["DBT_BIGQUERY_PROJECT"] = project
             dbt_env["DBT_BIGQUERY_DATASET"] = f"silver_{org_id}"
+            dbt_env["DBT_TARGET_PATH"] = str(dbt_target(root))
             _bigquery_auth(dbt_env)
             dbt_vars = json.dumps(
                 {
@@ -244,7 +283,8 @@ class StrConnector:
                 },
                 separators=(",", ":"),
             )
-            ctx.run_command(
+            loaded_tables.run_dbt(
+                ctx,
                 [
                     meltano,
                     f"--environment={environment}",
@@ -255,6 +295,8 @@ class StrConnector:
                     "--vars",
                     dbt_vars,
                 ],
+                target_dir=dbt_target(root),
+                project=project,
                 env=dbt_env,
                 cwd=root,
                 step="transform",
