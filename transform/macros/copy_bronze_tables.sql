@@ -23,7 +23,14 @@
           copy `{{ source_project }}.{{ dataset }}.{{ table_name }}`
         {% endset %}
         {% do run_query(copy_sql) %}
-        {{ log("copied bronze " ~ source_project ~ "." ~ dataset ~ "." ~ table_name ~ " -> " ~ dest_project, info=true) }}
+        {# The copy's row count from table metadata (no scan), for the run's loaded_tables. #}
+        {% set rows_query %}
+          select row_count from `{{ dest_project }}.{{ dataset }}.__TABLES__`
+          where table_id = '{{ table_name }}'
+        {% endset %}
+        {% set copied_rows = run_query(rows_query) %}
+        {% set rows = copied_rows.columns[0].values()[0] if copied_rows and copied_rows.rows | length > 0 else 0 %}
+        {{ log("copied bronze " ~ source_project ~ "." ~ dataset ~ "." ~ table_name ~ " -> " ~ dest_project ~ " rows=" ~ (rows | int), info=true) }}
       {% else %}
         {{ log("skip missing bronze table " ~ source_project ~ "." ~ dataset ~ "." ~ table_name, info=true) }}
       {% endif %}
